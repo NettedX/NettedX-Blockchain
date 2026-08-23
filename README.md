@@ -123,6 +123,13 @@ tokens.
 docker-compose up --build
 ```
 
+This also starts the automatic window keeper. Anvil mines at the configured
+`ANVIL_BLOCK_TIME` interval, and the keeper calls `freezeWindow()` and
+`executeWindow()` as each settlement window becomes ready. The keeper uses the
+`cast` binary already included in the blockchain image; no separate language
+runtime is required. See [`keeper/README.md`](keeper/README.md) for operation
+and configuration details.
+
 ## Available Commands
 
 ### Format
