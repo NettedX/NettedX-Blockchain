@@ -103,6 +103,20 @@ cp .env.example .env
 
 Change the variables in `.env` as needed.
 
+`MOCK_USDC_ADDRESS` and `MOCK_BOND_ADDRESS` control whether deployment creates
+new mock tokens or reuses existing ones:
+
+- Leave both values empty for the first deployment on a new chain.
+- Set them to deployed contract addresses to preserve token balances and total supply.
+- If a configured address has no contract code, deployment fails instead of silently
+  replacing the token.
+
+Production releases automatically load both addresses from
+`address-data/addresses.json`, snapshot all managed account balances and token
+supplies, and verify that the complete mock-token state is unchanged after deployment.
+Only an intentional chain reset should remove the address file and deploy new mock
+tokens.
+
 ### Build and Run
 
 ```bash
@@ -266,7 +280,8 @@ NettedX-Blockchain/
 │   ├── unit/
 │   └── integration/
 ├── script/
-│   └── Deploy.s.sol
+│   ├── Deploy.s.sol
+│   └── token_state_check.py
 ├── lib/
 │   ├── forge-std/
 │   └── openzeppelin-contracts/
