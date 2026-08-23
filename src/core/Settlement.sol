@@ -117,7 +117,9 @@ contract Settlement is ISettlement, ReentrancyGuard, Ownable {
      *
      * The LiquidityBuffer records the shortfall as debt.
      */
-    function settle(Types.NetPosition[] calldata positions) external override onlyNetting nonReentrant {
+    function settle(
+        Types.NetPosition[] calldata positions
+    ) external override onlyNetting nonReentrant {
         if (positions.length == 0) {
             revert Errors.InvalidPosition();
         }
@@ -128,7 +130,9 @@ contract Settlement is ISettlement, ReentrancyGuard, Ownable {
 
         uint256 transferCount = 0;
 
-        Types.NetPosition[] memory remaining = new Types.NetPosition[](positions.length);
+        Types.NetPosition[] memory remaining = new Types.NetPosition[](
+            positions.length
+        );
 
         for (uint256 i = 0; i < positions.length; i++) {
             remaining[i] = positions[i];
@@ -160,7 +164,9 @@ contract Settlement is ISettlement, ReentrancyGuard, Ownable {
 
                 uint256 amountToReceive = uint256(remaining[j].amount);
 
-                uint256 amount = amountToPay < amountToReceive ? amountToPay : amountToReceive;
+                uint256 amount = amountToPay < amountToReceive
+                    ? amountToPay
+                    : amountToReceive;
 
                 if (amount == 0) {
                     continue;
@@ -171,59 +177,61 @@ contract Settlement is ISettlement, ReentrancyGuard, Ownable {
                 IERC20 token = IERC20(asset);
 
                 // =================================================
-                // Check allowance
-                //
-                // The user must authorize Settlement to spend
-                // the amount that they are responsible for.
-                // =================================================
-
-                uint256 allowance = token.allowance(payer, address(this));
-
-                if (allowance == 0) {
-                    revert Errors.InsufficientAllowance();
-                }
-
-                // =================================================
                 // Determine how much payer can actually pay.
+                //
+                // The payer is limited by BOTH:
+                // 1. balance
+                // 2. allowance
+                //
+                // Any remaining amount is covered by Buffer.
                 // =================================================
 
                 uint256 balance = token.balanceOf(payer);
+                uint256 allowance = token.allowance(payer, address(this));
 
-                uint256 payerAmount = balance < amount ? balance : amount;
+                uint256 payerAmount = amount;
+
+                if (payerAmount > balance) {
+                    payerAmount = balance;
+                }
+
+                if (payerAmount > allowance) {
+                    payerAmount = allowance;
+                }
+
+                uint256 bufferAmount = amount - payerAmount;
+
+                // =================================================
+                // Payer pays what they can.
+                // =================================================
+
+                if (payerAmount > 0) {
+                    token.safeTransferFrom(payer, receiver, payerAmount);
+                }
 
                 // =================================================
                 // Liquidity Buffer covers the shortfall.
                 // =================================================
 
-                uint256 bufferAmount = amount - payerAmount;
-
                 if (bufferAmount > 0) {
-                    ILiquidityBuffer(liquidityBuffer).provideLiquidity(asset, payer, bufferAmount);
-                }
+                    ILiquidityBuffer(liquidityBuffer).provideLiquidity(
+                        asset,
+                        payer,
+                        bufferAmount
+                    );
 
-                // =================================================
-                // Payer pays their available amount.
-                // =================================================
-
-                if (payerAmount > 0) {
-                    if (allowance < payerAmount) {
-                        revert Errors.InsufficientAllowance();
-                    }
-
-                    token.safeTransferFrom(payer, receiver, payerAmount);
-                }
-
-                // =================================================
-                // LiquidityBuffer funds are now sitting in Settlement.
-                //
-                // Send them to receiver.
-                // =================================================
-
-                if (bufferAmount > 0) {
+                    // Buffer transfers the provided funds
+                    // from Settlement to receiver.
                     token.safeTransfer(receiver, bufferAmount);
                 }
 
-                emit Events.Transferred(INetting(netting).currentWindowId(), asset, payer, receiver, amount);
+                emit Events.Transferred(
+                    INetting(netting).currentWindowId(),
+                    asset,
+                    payer,
+                    receiver,
+                    amount
+                );
 
                 transferCount++;
 
@@ -258,20 +266,9 @@ contract Settlement is ISettlement, ReentrancyGuard, Ownable {
         }
     }
 
-    // =============================================================
-    // Shortfall Check
-    // =============================================================
-
-    /**
-     * @notice Check which participants have
-     *         insufficient balance or allowance.
-     */
-    function checkShortfalls(Types.NetPosition[] calldata positions)
-        external
-        view
-        override
-        returns (Types.NetPosition[] memory)
-    {
+    function checkShortfalls(
+        Types.NetPosition[] calldata positions
+    ) external view override returns (Types.NetPosition[] memory) {
         uint256 count = 0;
 
         // First pass: count shortfalls.
@@ -285,8 +282,9 @@ contract Settlement is ISettlement, ReentrancyGuard, Ownable {
             IERC20 token = IERC20(positions[i].asset);
 
             if (
-                token.balanceOf(positions[i].participant) < required
-                    || token.allowance(positions[i].participant, address(this)) < required
+                token.balanceOf(positions[i].participant) < required ||
+                token.allowance(positions[i].participant, address(this)) <
+                required
             ) {
                 count++;
             }
@@ -306,8 +304,10 @@ contract Settlement is ISettlement, ReentrancyGuard, Ownable {
 
             IERC20 token = IERC20(positions[i].asset);
 
-            bool shortfall = token.balanceOf(positions[i].participant) < required
-                || token.allowance(positions[i].participant, address(this)) < required;
+            bool shortfall = token.balanceOf(positions[i].participant) <
+                required ||
+                token.allowance(positions[i].participant, address(this)) <
+                required;
 
             if (shortfall) {
                 result[index] = positions[i];
