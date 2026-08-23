@@ -60,6 +60,8 @@ services:
     environment:
       RPC_URL: ${RPC_URL}
       PRIVATE_KEY: ${PRIVATE_KEY}
+      MOCK_USDC_ADDRESS: ${MOCK_USDC_ADDRESS:-}
+      MOCK_BOND_ADDRESS: ${MOCK_BOND_ADDRESS:-}
 
     entrypoint:
       - forge

@@ -32,16 +32,30 @@ contract Deploy is Script {
         vm.startBroadcast(deployerPrivateKey);
 
         // =========================================================
-        // 1. Deploy MockUSDC
+        // 1. Reuse or deploy MockUSDC
         // =========================================================
 
-        usdc = new MockUSDC(deployer);
+        address existingUsdc = vm.envOr("MOCK_USDC_ADDRESS", address(0));
+
+        if (existingUsdc == address(0)) {
+            usdc = new MockUSDC(deployer);
+        } else {
+            require(existingUsdc.code.length > 0, "MockUSDC is not deployed");
+            usdc = MockUSDC(existingUsdc);
+        }
 
         // =========================================================
-        // 2. Deploy MockBond
+        // 2. Reuse or deploy MockBond
         // =========================================================
 
-        bond = new MockBond(deployer);
+        address existingBond = vm.envOr("MOCK_BOND_ADDRESS", address(0));
+
+        if (existingBond == address(0)) {
+            bond = new MockBond(deployer);
+        } else {
+            require(existingBond.code.length > 0, "MockBond is not deployed");
+            bond = MockBond(existingBond);
+        }
 
         // =========================================================
         // 3. Deploy Settlement

@@ -69,7 +69,7 @@ jobs:
         host: ${{ secrets.VPC_HOST }}
         username: ${{ secrets.VPC_USERNAME }}
         password: ${{ secrets.VPC_PASSWORD }}
-        source: ".env.example,docker-compose.prod.yml"
+        source: ".env.example,docker-compose.prod.yml,script/token_state_check.py"
         target: "/opt/NettedX/NettedX-Blockchain"
 
     - name: Deploy to VPC
@@ -90,16 +90,67 @@ jobs:
 
           echo "Deploying ${IMAGE}"
 
+          ADDRESS_FILE="/opt/NettedX/NettedX-Blockchain/address-data/addresses.json"
+          TOKEN_STATE_FILE="/tmp/nettedx-token-state-before.json"
+          HOST_RPC_URL="http://127.0.0.1:8545"
+          REUSING_MOCK_TOKENS="false"
+
+          # Preserve the currently deployed mock tokens and their complete state.
+          if test -f "${ADDRESS_FILE}"; then
+            export MOCK_USDC_ADDRESS="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "${ADDRESS_FILE}" "NETTEDX_MOCK_USDC_CONTRACT_ADDRESS")"
+            export MOCK_BOND_ADDRESS="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "${ADDRESS_FILE}" "NETTEDX_MOCK_BOND_CONTRACT_ADDRESS")"
+            REUSING_MOCK_TOKENS="true"
+
+            echo "Reusing MockUSDC: ${MOCK_USDC_ADDRESS}"
+            echo "Reusing MockBond: ${MOCK_BOND_ADDRESS}"
+
+            python3 script/token_state_check.py snapshot \
+              --rpc-url "${HOST_RPC_URL}" \
+              --usdc "${MOCK_USDC_ADDRESS}" \
+              --bond "${MOCK_BOND_ADDRESS}" \
+              --state-file "${TOKEN_STATE_FILE}"
+          else
+            echo "No previous address file found; mock tokens will be deployed."
+          fi
+
           docker compose -f docker-compose.prod.yml pull
           docker compose -f docker-compose.prod.yml up -d
 
+          DEPLOYER_ID="$(docker compose -f docker-compose.prod.yml ps -a -q deployer)"
+          test -n "${DEPLOYER_ID}"
+          DEPLOY_EXIT_CODE="$(docker wait "${DEPLOYER_ID}")"
+
+          if test "${DEPLOY_EXIT_CODE}" != "0"; then
+            docker logs "${DEPLOYER_ID}"
+            echo "Contract deployment failed with exit code ${DEPLOY_EXIT_CODE}."
+            exit 1
+          fi
+
           docker compose -f docker-compose.prod.yml ps
+
+          test -f "${ADDRESS_FILE}"
+
+          DEPLOYED_USDC_ADDRESS="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "${ADDRESS_FILE}" "NETTEDX_MOCK_USDC_CONTRACT_ADDRESS")"
+          DEPLOYED_BOND_ADDRESS="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "${ADDRESS_FILE}" "NETTEDX_MOCK_BOND_CONTRACT_ADDRESS")"
+
+          if test "${REUSING_MOCK_TOKENS}" = "true"; then
+            python3 script/token_state_check.py verify \
+              --rpc-url "${HOST_RPC_URL}" \
+              --usdc "${DEPLOYED_USDC_ADDRESS}" \
+              --bond "${DEPLOYED_BOND_ADDRESS}" \
+              --state-file "${TOKEN_STATE_FILE}"
+          else
+            python3 script/token_state_check.py snapshot \
+              --rpc-url "${HOST_RPC_URL}" \
+              --usdc "${DEPLOYED_USDC_ADDRESS}" \
+              --bond "${DEPLOYED_BOND_ADDRESS}" \
+              --state-file "${TOKEN_STATE_FILE}"
+          fi
 
           # =========================================================
           # Update backend .env with deployed contract addresses
           # =========================================================
 
-          ADDRESS_FILE="/opt/NettedX/NettedX-Blockchain/address-data/addresses.json"
           ENV_FILE="/opt/NettedX/nettedx-back/.env"
 
           echo "Reading contract addresses from ${ADDRESS_FILE}"
